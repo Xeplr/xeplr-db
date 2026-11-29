@@ -30,7 +30,7 @@ await Department.query()   // active rows of the company in x-company-id — not
 npm i @xeplr/db @xeplr/utils
 ```
 
-Built for Postgres: `pg` is the dependency, `client` defaults to `'pg'`, and `sqlMigrator`, `ensureDatabase` and `bootstrapConfigDb` talk to Postgres directly. Brings `knex` and `objection`. `@xeplr/utils` supplies the encryption used for connection strings.
+Built for Postgres: `pg` is the dependency, `client` defaults to `'pg'`, and `sqlMigrator`, `ensureDatabase` and `bootstrapConfigDb` talk to Postgres directly. Brings `knex` and `objection`. `@xeplr/utils` supplies the encryption used for connection strings, and is declared as a **peer** dependency (it depends on this package itself, so a plain dependency would be a cycle): install both, as above.
 
 ## Quick start
 
