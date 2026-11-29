@@ -94,7 +94,21 @@ Every `query()` applies three modifiers, and no single call can opt out of them:
 | `application` | `applicationId = <registered> OR '*'` — only when `applicationScoped` |
 | `tenant` | each registered level: `mtIdN = <context> OR '*'`. **A missing context value returns no rows** (`where 1 = 0`) |
 
-On insert: `recordCreatedDate` / `recordModifiedDate` are set, `isActive` defaults to `true`, `applicationId` is stamped (when scoped), and `mtId1…` are filled from the context. **An insert with a required tenant value missing throws**, naming the header the request lacked (`the request is missing its x-company-id header (companyId)`) — the column name would tell the person reading the 500 nothing. On update, `recordModifiedDate`.
+On insert: `recordCreatedDate` / `recordModifiedDate` are set, `isActive` defaults to `true`, `applicationId` is stamped (when scoped), and `mtId1…` are taken from the context. **An insert with a required tenant value missing throws**, naming the header the request lacked (`the request is missing its x-company-id header (companyId)`) — the column name would tell the person reading the 500 nothing. On update, `recordModifiedDate`.
+
+### A write never chooses its tenant
+
+**The tenant of a row comes from the request — its headers, checked by auth — never from the row's own fields.** A body that names a tenant is how one company plants a row in another, or makes it every company's with `'*'`.
+
+| write | rule |
+|---|---|
+| insert inside a request (`mtMiddleware`) | each `mtIdN` is the context's. A row naming a **different** value — another company, or `'*'` — is **refused**: an error with `status 403`, `code 'TENANT_MISMATCH'`, nothing written. A header the request left out cannot be filled from the row (refused, naming the header). An `applicationScoped` row naming another application is refused (`APPLICATION_MISMATCH`) |
+| patch / update through `query()` | `mtId1…mtId4`, `applicationId` and `recordCreatedBy` are **dropped** from the patch. A row never moves tenant, and a form that sends its whole row back still saves |
+| `runWithMt(ctx, fn)` | server code acting for a tenant it chose (a worker, a new company's first rows) — that context is used, as above |
+| `unscopedQuery()` | the greppable escape: the row's own ids are kept on insert and patch (system rows stored as `'*'`) |
+| no context at all (migrations, seeds, scripts) | as before: the row's own ids, else it throws |
+
+Refused rather than quietly corrected: a write aimed at another tenant is a bug or an attack, and the caller must hear about it. `mtMiddleware()` also carries the signed-in user (`req.user.id`): inserts fill an empty `recordCreatedBy`, and every write sets `recordModifiedBy` — only for a model whose `jsonSchema` declares those columns. A client body never supplies `recordCreatedBy`: `@xeplr/base-apis` strips it.
 
 | static | default | |
 |---|---|---|
@@ -265,6 +279,8 @@ node --test test/*.test.js
 ```
 
 `data-dir.test.js`: the folder per tenant on a real folder — two companies with the same names, each refused the other's files by full path, `../`, a link and an address; `*`, a missing level, an id that could climb; no application; the root required, absolute, existing.
+
+`tenant-writes.test.js` (live Postgres, its own scratch DB): through the real `mtMiddleware`, a body `mtId1: '*'`, another company or a missing header is refused and nothing written; a patch moving a row or changing its maker leaves both as they were; `runWithMt`, `unscopedQuery()` and migrations with no context still write their own ids; another `applicationId` refused.
 
 Integration test for `bootstrapConfigDb` against a live Postgres: creates, migrates, seeds and drops `xeplr_config_test`. Connection from `PG_HOST`, `PG_PORT` (default `5435`), `PG_USER`, `PG_PASSWORD`.
 

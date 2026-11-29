@@ -29,7 +29,7 @@ actions, imports, jobs, workflow, BI. NOT a query layer for user databases (that
 - Control plane: `bootstrapConfigDb()` → `ensureDatabase()` → knex `migrate.latest()` over `resolveDirectories(config/migrations, XEPLR_CONFIG_MIGRATIONS)` with `sortDirsSeparately` → `seed.run()`.
 
 ## To change X, edit Y
-- Tenant filtering / insert stamping → `BaseModel.js` `modifiers.tenant`, `$beforeInsert` (keep `unscopedQuery` dropping tenant only).
+- Tenant filtering / insert stamping → `BaseModel.js` `modifiers.tenant`, `$beforeInsert`, `$beforeUpdate` (`NEVER_PATCHED`) (keep `unscopedQuery` dropping tenant only).
 - Application scoping → `BaseModel.js` `modifiers.application`, `requireApplicationId()`; per-table column → `application-column.js`.
 - Knex pool sizing → `connection.js getConnection()` (inline `pool:`), and `pool.js poolOf()`.
 - A new control-plane table → new `config/migrations/000N_*.js` (knex, distinct filename) + seed in `config/seeds/` if reference data (`applicationId = '*'`).
@@ -43,6 +43,8 @@ actions, imports, jobs, workflow, BI. NOT a query layer for user databases (that
 - `applicationId` is per process (`registerApplication`, once; a different name throws), never from a header. Only `xeplr_configs`-style shared tables set `applicationScoped` true (workspace CLAUDE.md "Tenancy vs application scope").
 - A scoped model throws on read and write without `registerApplication()` — intended, do not soften to empty results.
 - Missing tenant context = no rows (`1 = 0`); insert missing a required level throws naming the header.
+- A write never chooses its tenant (`$beforeInsert`/`$beforeUpdate`): in a request (`mtMiddleware` marks its ctx with `FROM_REQUEST`) a row naming another `mtIdN`/`applicationId` (incl. `'*'`) is refused 403 `TENANT_MISMATCH`/`APPLICATION_MISMATCH`; a missing header is not filled from the row; patches drop `NEVER_PATCHED`. Escapes: `runWithMt` (server-chosen ctx), `unscopedQuery()` (sets `UNSCOPED` in the query context), no context (migrations). Run a model query INSIDE `runWithMt` with `await` — a builder returned unawaited runs in the outer context. A subclass hook must pass its args on (`super.$beforeInsert(queryContext)`) or `unscopedQuery()` inserts lose their escape.
+- `mtMiddleware` puts `req.user.id` on the ctx as non-enumerable `userId`: fills empty `recordCreatedBy`, sets `recordModifiedBy` — only when the model's `jsonSchema` declares them (`declares()`).
 - `getConnection` for an existing dbName returns the cached knex and ignores new options (warns on a different `bind`). The first `bind: true` connection becomes every model's knex.
 - Ledgers are keyed by filename alone; extension dirs must use distinct filenames. A missing extension dir throws (by design).
 - `sqlMigrator.up` needs `connectionName` already `resolveConfig`-ed; an unset `${VAR}` in a .sql throws.
@@ -53,4 +55,5 @@ actions, imports, jobs, workflow, BI. NOT a query layer for user databases (that
 ## Test
 - No `test` script in `package.json`; run `node --test test/*.test.js`.
 - `test/data-dir.test.js`, `test/pool.test.js` — no DB, set their own temp `XEPLR_DATA_DIR`.
+- `test/tenant-writes.test.js` — live Postgres, own scratch DB: body tenant refused, patch can't move a row, escapes still work. Same `PG_*` vars.
 - `test/bootstrap-config.test.js` — live Postgres, creates/drops `xeplr_config_test`; reads `PG_HOST PG_PORT PG_USER PG_PASSWORD` with fallbacks `localhost:5435`, `postgres`/`postgres` (an empty `PG_PASSWORD` falls back to `postgres`). Local: `PG_HOST=localhost PG_PORT=5432 PG_USER=vikasbhandari PG_PASSWORD= node --test test/*.test.js`. It does not skip without a DB.
