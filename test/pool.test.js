@@ -36,3 +36,15 @@ test('this file itself runs under node --test, so its own pools keep nothing idl
   if (process.env.NODE_TEST_CONTEXT) assert.strictEqual(pool.poolOf({}).min, 0);
   assert.strictEqual(pool.poolOf(null).max, 10);
 });
+
+test('getConnection opens its pool by that rule (it kept min 2 in a test run before)', async function () {
+  var conn = require('../lib/connection');
+  var db = await conn.getConnection('xeplr_db_pool_check', { host: '127.0.0.1', port: 5432, user: 'nobody', password: 'x' }, { bind: false, pool: { max: 3 } });
+  try {
+    // Nothing is opened until a query; the pool is what knex was given.
+    assert.deepStrictEqual(db.client.config.pool, { min: 0, max: 3, idleTimeoutMillis: 1000 });
+    assert.strictEqual(conn.poolOf, require('../lib/pool').poolOf);
+  } finally {
+    await conn.destroy('xeplr_db_pool_check');
+  }
+});
