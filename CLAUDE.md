@@ -17,7 +17,7 @@ actions, imports, jobs, workflow, BI. NOT a query layer for user databases (that
 - `lib/directories.js` — `resolveDirectories(ownDir, extDir, type)`: the one place comma lists are split and missing dirs throw.
 - `lib/app-migrations.js` — `migrationsFor(app)` → raw `XEPLR_<APP>_MIGRATIONS`, `migrationsVar(app)`.
 - `lib/bootstrap-config.js` — `bootstrapConfigDb({ connection, database, extDir, seed, poolMax })`, `ensureDatabase()` (`assertSafeDbName`).
-- `lib/pool.js` — `poolOf(given)`: min 0 + 1 s idle under `node --test`. Only `test/pool.test.js` uses it today.
+- `lib/pool.js` — `poolOf(given)`: min 0 + 1 s idle under `node --test`. `getConnection` opens every pool by it.
 - `config/migrations/*.js` — knex migrations for xeplr_config: `import_meta` (+tenant), countries, states, `0004_application_id`, templates, units. `config/seeds/` + `config/data/*.json` — countries, states, 41 units.
 - `bin/migrate.js` — `xeplr-migrate` CLI (create, create-db, up, status) over `sqlMigrator`. `bin/encrypt-config.js` — `xeplr-db-encrypt`.
 
@@ -31,7 +31,7 @@ actions, imports, jobs, workflow, BI. NOT a query layer for user databases (that
 ## To change X, edit Y
 - Tenant filtering / insert stamping → `BaseModel.js` `modifiers.tenant`, `$beforeInsert`, `$beforeUpdate` (`NEVER_PATCHED`) (keep `unscopedQuery` dropping tenant only).
 - Application scoping → `BaseModel.js` `modifiers.application`, `requireApplicationId()`; per-table column → `application-column.js`.
-- Knex pool sizing → `connection.js getConnection()` (inline `pool:`), and `pool.js poolOf()`.
+- Knex pool sizing → `pool.js poolOf()` (`getConnection` and the tests use it).
 - A new control-plane table → new `config/migrations/000N_*.js` (knex, distinct filename) + seed in `config/seeds/` if reference data (`applicationId = '*'`).
 - Migration ordering / extension dirs → `directories.js resolveDirectories()` only.
 - `XEPLR_<APP>_MIGRATIONS` naming → `app-migrations.js`.
