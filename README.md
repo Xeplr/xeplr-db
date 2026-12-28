@@ -92,7 +92,7 @@ Every `query()` applies three modifiers, and no single call can opt out of them:
 |---|---|
 | `active` | `isActive = true` |
 | `application` | `applicationId = <registered> OR '*'` — only when `applicationScoped` |
-| `tenant` | each registered level: `mtIdN = <context> OR '*'`. **A missing context value returns no rows** (`where 1 = 0`) |
+| `tenant` | each registered level: `mtIdN = <context> OR '*'`. **A missing context value returns no rows** (`where 1 = 0`). A level the request left **open** (`'*'` header, below) is not filtered — only while another level is pinned |
 
 On insert: `recordCreatedDate` / `recordModifiedDate` are set, `isActive` defaults to `true`, `applicationId` is stamped (when scoped), and `mtId1…` are taken from the context. **An insert with a required tenant value missing throws**, naming the header the request lacked (`the request is missing its x-company-id header (companyId)`) — the column name would tell the person reading the 500 nothing. On update, `recordModifiedDate`.
 
@@ -120,6 +120,21 @@ Refused rather than quietly corrected: a write aimed at another tenant is a bug 
 
 `unscopedQuery()` exists for background workers, which have no request and so no tenant — `query()` would find nothing, silently, forever. Whoever uses it must re-establish each row's tenant (`runWithMt`) before acting on it. It is named to be greppable so every use can be reviewed.
 
+### An open level: `'*'` in a request header
+
+A request may send `'*'` for one level: **"do not filter by this level"**. It is never "every tenant", and it only ever narrows by the other levels — a client of many studios sends studio `'*'` and their own client id, an architect sends their studio and client `'*'`.
+
+| rule | |
+|---|---|
+| **Something must be pinned** | `'*'` is honoured only while another of the **table's** levels holds a real id. All levels `'*'`, or `'*'` with the other header left out, reads **nothing** (`where 1 = 0`). A table with fewer levels (`mtLevels`) that has nothing left to pin reads nothing too — a client never sees a studio's own lists |
+| **Pinned means exactly** | With a level open, a pinned level matches its id **only**, not rows shared with `'*'` at that level. Otherwise a client with the studio open would read every studio's "all clients" rows, studios they never worked with |
+| **Never the owner of a write** | An insert in a request with a level open is **refused** (`status 403`, `code 'TENANT_OPEN_WRITE'`), with or without the body naming one: `'*'` widens a read, it never says who a new row belongs to. Server code that knows the real tenant writes inside `runWithMt({ mtId1: realId, … })` |
+| **Everything else fails closed** | The `'*'` never becomes a value: the level is left **empty** in the context and named open in a hidden list (`openLevels(ctx)`). Code that reads `ctx.mtId1` gets `undefined` — a raw `where()` throws, a folder (`dataDir`) is refused, a stamp is refused. Only the tenant filters skip it |
+| **Only from a request** | `mtMiddleware()` opens a level. Server code that sets `'*'` itself (`runWithMt({ mtId1: 'c1', mtId2: '*' })`) keeps the old meaning: a row it writes is shared by every workspace, a read sees shared rows |
+| **Membership is auth's** | This package filters; it does not decide who may send `'*'`. `@xeplr/auth`'s membership check allows it only beside a level the caller really belongs to |
+
+Raw-knex code that filters by hand (as `@xeplr/factory` does) uses the same rule: `tenantWhere(levels, getMtContext())` → `[[column, value], …]` to filter on (`.exact` true: no `OR '*'`), or `null` for nothing.
+
 ## Tenancy
 
 | export | does |
@@ -130,6 +145,8 @@ Refused rather than quietly corrected: a write aimed at another tenant is a bug 
 | `getMtContext()` | The current context, or `{}` |
 | `getMtConfig()` | `{ enabled, levels, slots }` |
 | `MT_ALL` | `'*'` — a row value visible to every tenant at that level |
+| `openLevels(ctx)` | The levels (1–4) a request left open with `'*'` |
+| `tenantWhere(levels, ctx)` | The tenant filter for a table with `levels` levels: `[[column, value], …]` (`.exact` when a level is open), or `null` for nothing |
 
 An app that never calls `registerMTs` gets no tenant filtering. It is process-local state: the API server, the auth service and every worker each register their own.
 
@@ -280,7 +297,7 @@ node --test test/*.test.js
 
 `data-dir.test.js`: the folder per tenant on a real folder — two companies with the same names, each refused the other's files by full path, `../`, a link and an address; `*`, a missing level, an id that could climb; no application; the root required, absolute, existing.
 
-`tenant-writes.test.js` (live Postgres, its own scratch DB): through the real `mtMiddleware`, a body `mtId1: '*'`, another company or a missing header is refused and nothing written; a patch moving a row or changing its maker leaves both as they were; `runWithMt`, `unscopedQuery()` and migrations with no context still write their own ids; another `applicationId` refused.
+`open-level.test.js` (live Postgres, its own scratch DB): a client (studio `'*'`) reads their rows in every studio and nobody else's, an architect (client `'*'`) every client of their studio; nothing without a real id, nothing from a one-level table; shared `'*'` rows not shown with a level open; an insert refused (`TENANT_OPEN_WRITE`); patches and deletes stay inside the pinned level; a raw query on the open level throws. `tenant-writes.test.js` (live Postgres, its own scratch DB): through the real `mtMiddleware`, a body `mtId1: '*'`, another company or a missing header is refused and nothing written; a patch moving a row or changing its maker leaves both as they were; `runWithMt`, `unscopedQuery()` and migrations with no context still write their own ids; another `applicationId` refused.
 
 Integration test for `bootstrapConfigDb` against a live Postgres: creates, migrates, seeds and drops `xeplr_config_test`. Connection from `PG_HOST`, `PG_PORT` (default `5435`), `PG_USER`, `PG_PASSWORD`.
 
