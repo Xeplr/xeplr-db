@@ -62,7 +62,8 @@ test.before(async function () {
   await knex('jobs').insert([
     row('s1-c1', 's1', 'c1'), row('s2-c1', 's2', 'c1'),   // client c1 in two studios
     row('s1-c2', 's1', 'c2'), row('s2-c2', 's2', 'c2'),   // another client
-    row('s1-shared', 's1', '*')                           // every client of s1
+    row('s1-shared', 's1', '*'),                          // every client of s1
+    row('everyone', '*', '*')                             // every tenant's: a screen's design, a workflow
   ]);
   await knex('templates').insert([row('t-s1', 's1', null), row('t-s2', 's2', null)]);
 });
@@ -96,18 +97,20 @@ test('tenantWhere: open levels are skipped, but something must be pinned', funct
   var open = tenantWhere(2, contextOf(CLIENT_C1));
   assert.deepStrictEqual(open.slice(), [['mtId2', 'c1']]);
   assert.strictEqual(open.exact, true);                                                               // and exact: no shared rows
-  assert.strictEqual(tenantWhere(2, contextOf({ 'x-studio-id': '*', 'x-client-id': '*' })), null);   // all open: nothing
-  assert.strictEqual(tenantWhere(1, contextOf(CLIENT_C1)), null);                                    // a one-level table: nothing pinned
+  var none = tenantWhere(2, contextOf({ 'x-studio-id': '*', 'x-client-id': '*' }));                 // all open: only everyone's rows
+  assert.deepStrictEqual([none.slice(), none.exact], [[], true]);
+  var one = tenantWhere(1, contextOf(CLIENT_C1));                                                     // a one-level table: only everyone's rows
+  assert.deepStrictEqual([one.slice(), one.exact], [[], true]);
 });
 
 test('a client (studio "*", client c1) reads their rows in every studio, and nobody else\'s', async function () {
   var got = await asRequest(CLIENT_C1, function () { return Job.query(); });
-  assert.deepStrictEqual(ids(got), ['s1-c1', 's2-c1']);
+  assert.deepStrictEqual(ids(got), ['everyone', 's1-c1', 's2-c1']);
 });
 
 test('an architect (studio s1, client "*") reads every client of s1, and nothing of s2', async function () {
   var got = await asRequest(STUDIO_S1, function () { return Job.query(); });
-  assert.deepStrictEqual(ids(got), ['s1-c1', 's1-c2', 's1-shared']);
+  assert.deepStrictEqual(ids(got), ['everyone', 's1-c1', 's1-c2', 's1-shared']);
 });
 
 test('with a level open, rows shared with "*" at the pinned level are not theirs', async function () {
@@ -117,17 +120,17 @@ test('with a level open, rows shared with "*" at the pinned level are not theirs
   assert.strictEqual(ids(got).indexOf('s1-shared'), -1);
   // Without an open level the shared rows are still there, as always.
   var plain = await asRequest({ 'x-studio-id': 's1', 'x-client-id': 'c1' }, function () { return Job.query(); });
-  assert.deepStrictEqual(ids(plain), ['s1-c1', 's1-shared']);
+  assert.deepStrictEqual(ids(plain), ['everyone', 's1-c1', 's1-shared']);
 });
 
-test('without a real id somewhere, "*" reads nothing', async function () {
-  assert.deepStrictEqual(await asRequest({ 'x-studio-id': '*', 'x-client-id': '*' }, function () { return Job.query(); }), []);
+test('every level open reads only the rows shared with everyone; a level left out reads nothing', async function () {
+  assert.deepStrictEqual(ids(await asRequest({ 'x-studio-id': '*', 'x-client-id': '*' }, function () { return Job.query(); })), ['everyone']);
   assert.deepStrictEqual(await asRequest({ 'x-studio-id': '*' }, function () { return Job.query(); }), []);   // client header left out
   assert.deepStrictEqual(await asRequest({}, function () { return Job.query(); }), []);
 });
 
 test('a one-level table is closed to a client: the studio is open and it has no client to pin', async function () {
-  assert.deepStrictEqual(await asRequest(CLIENT_C1, function () { return Template.query(); }), []);
+  assert.deepStrictEqual(await asRequest(CLIENT_C1, function () { return Template.query(); }), []);   // no '*' template here
   assert.deepStrictEqual(ids(await asRequest({ 'x-studio-id': 's1' }, function () { return Template.query(); })), ['t-s1']);
 });
 
@@ -143,6 +146,9 @@ test('updates and deletes stay inside the pinned level', async function () {
   await asRequest(CLIENT_C1, function () { return Job.query().patch({ name: 'seen by c1' }); });
   var named = await knex('jobs').where({ name: 'seen by c1' });
   assert.deepStrictEqual(ids(named), ['s1-c1', 's2-c1']);
+  // Read through the open level, never changed through it: the row shared with everyone.
+  assert.strictEqual((await knex('jobs').where({ id: 'everyone' }))[0].name, 'everyone');
+  assert.strictEqual(await asRequest(CLIENT_C1, function () { return Job.query().deleteById('everyone'); }), 0);
   // A patch cannot move the row to another studio or client either.
   await asRequest(CLIENT_C1, function () { return Job.query().findById('s1-c1').patch({ mtId1: 's9', mtId2: 'c9' }); });
   var r = (await knex('jobs').where({ id: 's1-c1' }))[0];

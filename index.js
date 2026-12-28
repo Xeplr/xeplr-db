@@ -1,6 +1,6 @@
 const { resolveConfig, getConnection, bindModels, destroyAll, destroy, ensureDatabaseFor } = require('./lib/connection');
 const BaseModel = require('./lib/BaseModel');
-const { MT_ALL, registerMTs, getMtConfig, runWithMt, getMtContext, mtMiddleware, openLevels, tenantWhere } = require('./lib/BaseModel');
+const { MT_ALL, registerMTs, getMtConfig, runWithMt, getMtContext, mtMiddleware, openLevels, tenantWhere, whereTenant } = require('./lib/BaseModel');
 // Application scope — a second axis, independent of the mt* tenancy above.
 // See the long comment at the top of lib/BaseModel.js for why they are not
 // the same thing and why this one never comes from a request header.
@@ -51,6 +51,7 @@ module.exports = {
   mtMiddleware,
   openLevels,
   tenantWhere,
+  whereTenant,
   // dataDir.resolve(name), tenantFolder(), scratch(), nameOf(path); its own
   // requiredEnv (['XEPLR_DATA_DIR']) for an app that keeps files.
   dataDir,
