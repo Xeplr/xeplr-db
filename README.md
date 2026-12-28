@@ -126,14 +126,15 @@ A request may send `'*'` for one level: **"do not filter by this level"**. It is
 
 | rule | |
 |---|---|
-| **Something must be pinned** | `'*'` is honoured only while another of the **table's** levels holds a real id. All levels `'*'`, or `'*'` with the other header left out, reads **nothing** (`where 1 = 0`). A table with fewer levels (`mtLevels`) that has nothing left to pin reads nothing too — a client never sees a studio's own lists |
+| **Something must be pinned** | `'*'` widens a read only beside another of the **table's** levels holding a real id. All levels `'*'` reads only the rows shared with everyone (below); `'*'` with the other header left out reads **nothing** (`where 1 = 0`). A table with fewer levels (`mtLevels`) that has nothing left to pin reads only its everyone rows — a client never sees a studio's own lists |
 | **Pinned means exactly** | With a level open, a pinned level matches its id **only**, not rows shared with `'*'` at that level. Otherwise a client with the studio open would read every studio's "all clients" rows, studios they never worked with |
+| **Everyone's rows still show** | A row `'*'` at **every** level (a screen's design, a workflow, reference data) is every tenant's, so it is read through an open level too, and every level open reads only those. Such a row is never patched or deleted through an open level |
 | **Never the owner of a write** | An insert in a request with a level open is **refused** (`status 403`, `code 'TENANT_OPEN_WRITE'`), with or without the body naming one: `'*'` widens a read, it never says who a new row belongs to. Server code that knows the real tenant writes inside `runWithMt({ mtId1: realId, … })` |
 | **Everything else fails closed** | The `'*'` never becomes a value: the level is left **empty** in the context and named open in a hidden list (`openLevels(ctx)`). Code that reads `ctx.mtId1` gets `undefined` — a raw `where()` throws, a folder (`dataDir`) is refused, a stamp is refused. Only the tenant filters skip it |
 | **Only from a request** | `mtMiddleware()` opens a level. Server code that sets `'*'` itself (`runWithMt({ mtId1: 'c1', mtId2: '*' })`) keeps the old meaning: a row it writes is shared by every workspace, a read sees shared rows |
 | **Membership is auth's** | This package filters; it does not decide who may send `'*'`. `@xeplr/auth`'s membership check allows it only beside a level the caller really belongs to |
 
-Raw-knex code that filters by hand (as `@xeplr/factory` does) uses the same rule: `tenantWhere(levels, getMtContext())` → `[[column, value], …]` to filter on (`.exact` true: no `OR '*'`), or `null` for nothing.
+Raw-knex code that filters by hand (as `@xeplr/factory` does) uses the same rule: `tenantWhere(levels, getMtContext())` → `[[column, value], …]` to filter on (`.exact` true: no `OR '*'`, plus the rows `'*'` everywhere), or `null` for nothing; `whereTenant(builder, table, pairs, columns)` puts it on a knex builder.
 
 ## Tenancy
 
